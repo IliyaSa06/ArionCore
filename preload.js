@@ -9,6 +9,12 @@ contextBridge.exposeInMainWorld('api', {
   clearKey: () => ipcRenderer.invoke('settings:clearKey'),
   setModel: (m) => ipcRenderer.invoke('settings:setModel', m),
   testKey: () => ipcRenderer.invoke('claude:test'),
+  cards: {
+    list: () => ipcRenderer.invoke('cards:list'),
+    save: (json) => ipcRenderer.invoke('cards:save', json),
+    remove: (id) => ipcRenderer.invoke('cards:remove', id),
+    exportFile: (name, json) => ipcRenderer.invoke('cards:export', { name, json })
+  },
   abort: (id) => ipcRenderer.invoke('claude:abort', id),
   /* chat(req, { onDelta(text), onTool(name, input) -> string }) -> { id, promise } */
   chat(req, h) {

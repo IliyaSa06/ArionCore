@@ -1,14 +1,14 @@
 {
   "name": "arioncore",
   "productName": "ArionCore",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Interactive blueprint atlas of graphics cards with a Claude-powered troubleshooting assistant",
   "main": "main.js",
   "author": "Arion",
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
-    "test": "node test/claude.test.js",
+    "test": "node test/claude.test.js && node test/model.test.js",
     "dist:win": "electron-builder --win nsis --x64"
   },
   "build": {

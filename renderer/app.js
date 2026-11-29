@@ -10,7 +10,7 @@ A.settings = null;
 
 var NAV = [
   ['library', ['کتابخانه', 'Library'], '01'], ['blueprint', ['نقشه‌ی بالا', 'Blueprint'], '02'], ['exploded', ['نمای انفجاری', 'Exploded view'], '03'],
-  ['compare', ['مقایسه', 'Compare'], '04'], ['trouble', ['عیب‌یابی', 'Troubleshoot'], '05'], ['settings', ['تنظیمات', 'Settings'], '06']
+  ['compare', ['مقایسه', 'Compare'], '04'], ['trouble', ['عیب‌یابی', 'Troubleshoot'], '05'], ['editor', ['ادیتور کارت', 'Card editor'], '06'], ['settings', ['تنظیمات', 'Settings'], '07']
 ];
 var page = $('#page'), nav = $('#nav');
 
@@ -19,7 +19,7 @@ function renderNav() {
   var h = '<div class="brand"><div><img class="logo" src="brand/arioncore_logo.png" alt="ArionCore" width="200"><p class="sub">' + L('اطلس نقشه‌ی فنی کارت‌های گرافیک', 'Graphics card blueprint atlas') + '</p></div></div>';
   NAV.forEach(function (n) {
     var cur = (n[0] === st.page) || (st.page === 'viewer' && ((n[0] === 'blueprint' && st.view === 'top') || (n[0] === 'exploded' && st.view === 'exp')));
-    h += '<button type="button" class="navbtn" data-go="' + n[0] + '"' + (cur ? ' aria-current="page"' : '') + '><i>' + n[2] + '</i>' + L(n[1][0], n[1][1]) + '</button>';
+    h += '<button type="button" class="navbtn" data-go="' + n[0] + '" title="' + esc(L(n[1][0], n[1][1])) + '"' + (cur ? ' aria-current="page"' : '') + '><i>' + n[2] + '</i>' + L(n[1][0], n[1][1]) + '</button>';
   });
   var s = A.settings;
   h += '<div class="navsp"></div><button type="button" class="navbtn" id="langBtn" aria-label="Language"><i>' + L('EN', 'فا') + '</i>' + L('English', 'فارسی') + '</button>' +
@@ -38,9 +38,28 @@ nav.addEventListener('click', function (e) {
 A.go = function (p) {
   if (p === 'blueprint') { st.view = 'top'; p = 'viewer'; }
   else if (p === 'exploded') { st.view = 'exp'; p = 'viewer'; }
-  st.page = p; page.onclick = null; page.onkeydown = null;
+  if (A.onLeave) { var lv = A.onLeave; A.onLeave = null; lv(); }
+  st.page = p; page.onclick = null; page.onkeydown = null; page.ondragover = null; page.ondrop = null;
+  page.className = p === 'editor' ? 'ed-page' : '';
+  $('#shell').classList.toggle('ed-mode', p === 'editor');
   renderNav(); page.scrollTop = 0;
-  ({ library: pageLibrary, viewer: pageViewer, compare: pageCompare, trouble: pageTrouble, settings: pageSettings })[p]();
+  ({ library: pageLibrary, viewer: pageViewer, compare: pageCompare, trouble: pageTrouble, editor: function () { A.editor.render(); }, settings: pageSettings })[p]();
+};
+/* user cards: docs are kept next to the compiled cards so the editor can reopen them */
+A.DOCS = {};
+A.registerDoc = function (doc) {
+  var c = A.model.compile(doc); A.DOCS[doc.id] = doc; CARDS[c.id] = c;
+  if (CARD_ORDER.indexOf(c.id) < 0) CARD_ORDER.push(c.id);
+  return c;
+};
+A.unregisterCard = function (id) {
+  delete A.DOCS[id]; delete CARDS[id];
+  var i = CARD_ORDER.indexOf(id); if (i >= 0) CARD_ORDER.splice(i, 1);
+  if (st.card === id) st.card = CARD_ORDER[0]; if (st.cmpA === id) st.cmpA = null; if (st.cmpB === id) st.cmpB = null;
+};
+A.loadCustom = async function () {
+  var docs = []; try { docs = await A.store.list(); } catch (_) { docs = []; }
+  docs.forEach(function (raw) { try { A.registerDoc(A.model.sanitize(raw)); } catch (_) { /* skip damaged card */ } });
 };
 A.refreshSettings = async function () {
   try { A.settings = await window.api.getSettings(); } catch (_) { A.settings = null; }
@@ -52,24 +71,42 @@ function head(title, sub, toolsHtml) {
   return '<div class="ph"><div><h2>' + title + '</h2><p>' + sub + '</p></div><div class="tools">' + (toolsHtml || '') + '</div></div>';
 }
 function cardTabs(active) {
-  return '<div class="cards" id="cardTabs">' + CARD_ORDER.map(function (id) { var c = CARDS[id]; return '<button type="button" class="cardbtn" data-card="' + id + '" aria-pressed="' + (id === active) + '"><span class="v">' + c.vendor + '</span><span class="n">' + c.short + '</span></button>'; }).join('') + '</div>';
+  return '<div class="cards" id="cardTabs">' + CARD_ORDER.map(function (id) { var c = CARDS[id]; return '<button type="button" class="cardbtn" data-card="' + id + '" aria-pressed="' + (id === active) + '"><span class="v">' + esc(c.vendor) + '</span><span class="n">' + esc(c.short) + '</span></button>'; }).join('') + '</div>';
 }
 function specList(specs) { return specs.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join(''); }
 
 /* ---------- library ---------- */
 function pageLibrary() {
-  page.innerHTML = head(L('کتابخانه', 'Library'), L('کارت‌های موجود در اطلس. یکی را باز کن تا نقشه‌اش را ببینی.', 'Cards in the atlas. Open one to see its blueprint.'),
-    '<input type="search" id="q" placeholder="' + L('جست‌وجو…', 'Search…') + '" aria-label="' + L('جست‌وجو', 'Search') + '"><select id="vf" aria-label="' + L('سازنده', 'Vendor') + '"><option value="">' + L('همه‌ی سازنده‌ها', 'All vendors') + '</option><option>NVIDIA</option><option>AMD</option></select>') + '<div class="lib" id="lib"></div>';
+  page.innerHTML = head(L('کتابخانه', 'Library'), L('کارت‌های موجود در اطلس. یکی را باز کن تا نقشه‌اش را ببینی؛ با ادیتور هم می‌توانی کارت خودت را بسازی.', 'Cards in the atlas. Open one to see its blueprint, or build your own card with the editor.'),
+    '<input type="search" id="q" placeholder="' + L('جست‌وجو…', 'Search…') + '" aria-label="' + L('جست‌وجو', 'Search') + '"><select id="vf" aria-label="' + L('سازنده', 'Vendor') + '"><option value="">' + L('همه‌ی سازنده‌ها', 'All vendors') + '</option><option>NVIDIA</option><option>AMD</option><option>Intel</option><option>Other</option></select>' +
+    '<button type="button" class="btn" id="impBtn">' + L('درون‌ریزی کارت', 'Import card') + '</button><button type="button" class="btn pri" id="newBtn">+ ' + L('کارت جدید', 'New card') + '</button><input type="file" id="impFile" accept=".json,application/json" multiple hidden>') + '<div class="lib" id="lib"></div>';
   function draw() {
     var q = $('#q').value.trim().toLowerCase(), vf = $('#vf').value;
     var ids = CARD_ORDER.filter(function (id) { var c = CARDS[id]; return (!vf || c.vendor === vf) && (!q || (c.name + ' ' + A.chip(c) + ' ' + c.vendor).toLowerCase().indexOf(q) >= 0); });
     $('#lib').innerHTML = ids.length ? ids.map(function (id) {
-      var c = CARDS[id];
-      return '<button type="button" class="tile" data-open="' + id + '"><div class="thumb"><svg class="top-svg" viewBox="' + D.vb(c) + '" aria-hidden="true">' + D.renderTop(c, { mini: true }) + '</svg></div><div class="tb"><div class="v">' + c.vendor + '</div><h3>' + c.name + '</h3><p>' + A.chip(c) + '</p><div class="mini">' + c.stats.map(function (s) { return '<span>' + s[0] + ' ' + s[1] + '</span>'; }).join('') + '</div></div></button>';
+      var c = CARDS[id], my = !!c.custom;
+      var act = my
+        ? '<button type="button" data-edit="' + id + '">' + L('ویرایش', 'Edit') + '</button><button type="button" data-dup="' + id + '">' + L('تکثیر', 'Duplicate') + '</button><button type="button" data-exp="' + id + '">' + L('خروجی', 'Export') + '</button><button type="button" class="del" data-del="' + id + '">' + L('حذف', 'Delete') + '</button>'
+        : '<button type="button" data-fork="' + id + '">' + L('ساخت نسخه‌ی قابل ویرایش', 'Copy and edit') + '</button>';
+      return '<div class="tilewrap"><button type="button" class="tile" data-open="' + id + '"><div class="thumb"><svg class="top-svg" viewBox="' + D.vb(c) + '" aria-hidden="true">' + D.renderTop(c, { mini: true }) + '</svg></div><div class="tb"><div class="v">' + esc(c.vendor) + (my ? '<b class="mine">' + L('کارت من', 'MY CARD') + '</b>' : '') + '</div><h3>' + esc(c.name) + '</h3><p>' + esc(A.chip(c)) + '</p><div class="mini">' + c.stats.map(function (s) { return '<span>' + esc(s[0]) + ' ' + esc(s[1]) + '</span>'; }).join('') + '</div></div></button><div class="tact">' + act + '</div></div>';
     }).join('') : '<div class="empty">' + L('کارتی پیدا نشد.', 'No card found.') + '</div>';
   }
   $('#q').oninput = draw; $('#vf').onchange = draw; draw();
-  $('#lib').onclick = function (e) { var b = e.target.closest('[data-open]'); if (b) { st.card = b.getAttribute('data-open'); st.sel = null; A.go('blueprint'); } };
+  $('#newBtn').onclick = function () { A.editor.startNew(); };
+  $('#impBtn').onclick = function () { $('#impFile').click(); };
+  $('#impFile').onchange = function () { A.editor.importFiles(this.files); this.value = ''; };
+  $('#lib').onclick = async function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    var id;
+    if ((id = b.getAttribute('data-open'))) { st.card = id; st.sel = null; A.go('blueprint'); }
+    else if ((id = b.getAttribute('data-edit'))) A.editor.openCard(id);
+    else if ((id = b.getAttribute('data-fork'))) A.editor.fork(id);
+    else if ((id = b.getAttribute('data-dup'))) { await A.editor.duplicate(id); draw(); }
+    else if ((id = b.getAttribute('data-exp'))) A.editor.exportCard(id);
+    else if ((id = b.getAttribute('data-del'))) { if (await A.ui.confirm(L('«' + CARDS[id].name + '» برای همیشه حذف شود؟', 'Delete “' + CARDS[id].name + '” for good?'), { ok: L('حذف', 'Delete'), danger: true })) { await A.editor.remove(id); draw(); } }
+  };
+  page.ondragover = function (e) { if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0) e.preventDefault(); };
+  page.ondrop = function (e) { if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) { e.preventDefault(); A.editor.importFiles(e.dataTransfer.files); } };
 }
 
 /* ---------- viewer (blueprint + exploded) ---------- */
@@ -90,7 +127,7 @@ function pageViewer() {
   function renderInfo() {
     var c = card(), el = $('#info'), sel = st.sel;
     if (!sel) {
-      el.innerHTML = '<div class="hd"><span class="num">i</span><div><h2>' + c.name + '</h2><div class="en">' + A.chip(c) + '</div></div></div><p>' + L('یکی از قطعات را روی نقشه انتخاب کن یا از نقشه‌یار بخواه نشانت بدهد.', 'Select a component on the blueprint, or ask the assistant to show it.') + '</p><div class="q">' + A.quality(c).map(function (q) { return '<span>' + q + '</span>'; }).join('') + '</div>';
+      el.innerHTML = '<div class="hd"><span class="num">i</span><div><h2>' + esc(c.name) + '</h2><div class="en">' + esc(A.chip(c)) + '</div></div></div><p>' + L('یکی از قطعات را روی نقشه انتخاب کن یا از نقشه‌یار بخواه نشانت بدهد.', 'Select a component on the blueprint, or ask the assistant to show it.') + '</p><div class="q">' + A.quality(c).map(function (q) { return '<span>' + esc(q) + '</span>'; }).join('') + '</div>';
       return;
     }
     var num, nm, en, specs, role;
@@ -100,13 +137,14 @@ function pageViewer() {
   }
   function posTag(c, sel) {
     if (sel.type === 'l') return L('جایگاه: تقریبی', 'Position: approximate');
+    if (c.custom) return c.conf && c.conf[sel.id] === 'est' ? L('جایگاه: تخمینی (خط‌چین)', 'Position: estimated (dashed)') : L('جایگاه: ثبت‌شده توسط سازنده‌ی کارت', 'Position: set by the card author');
     return c.conf && c.conf[sel.id] === 'photo' ? L('جایگاه: از روی عکس برد', 'Position: traced from board photo') : L('جایگاه: تخمینی (خط‌چین)', 'Position: estimated (dashed)');
   }
   function renderStats() {
     var c = card();
-    $('#stats').innerHTML = c.stats.map(function (s) { return '<div class="stat"><b>' + s[0] + '</b><span>' + s[1] + '</span></div>'; }).join('');
+    $('#stats').innerHTML = c.stats.map(function (s) { return '<div class="stat"><b>' + esc(s[0]) + '</b><span>' + esc(s[1]) + '</span></div>'; }).join('');
     var p = c.power, tot = p.slot + p.aux, tp = Math.min(100, p.tdp / tot * 100), margin = tot - p.tdp;
-    var s2 = p.aux ? '<span class="s2" style="width:' + (p.aux / tot * 100) + '%">' + p.auxName.toUpperCase() + ' ' + p.aux + ' W</span>' : '';
+    var s2 = p.aux ? '<span class="s2" style="width:' + (p.aux / tot * 100) + '%">' + esc(p.auxName.toUpperCase()) + ' ' + p.aux + ' W</span>' : '';
     $('#pwr').innerHTML = '<h3 class="sec-h">' + L('بودجه‌ی توان', 'Power budget') + '</h3><div class="pb"><span class="s1" style="width:' + (p.slot / tot * 100) + '%">SLOT ' + p.slot + ' W</span>' + s2 + '<i style="inset-inline-start:' + tp + '%"></i><em style="' + (tp > 85 ? 'inset-inline-end:0;transform:none' : 'inset-inline-start:' + tp + '%') + '">TDP ' + p.tdp + ' W</em></div><p class="pnote">' +
       (p.aux ? L('سقف ' + tot + ' وات در برابر TDP برابر ' + p.tdp + ' وات، یعنی حدود ' + margin + ' وات حاشیه.', 'Ceiling ' + tot + ' W against a TDP of ' + p.tdp + ' W, about ' + margin + ' W of headroom.')
         : L('این کارت فقط از اسلات PCIe برق می‌گیرد: سقف ' + tot + ' وات و TDP برابر ' + p.tdp + ' وات، پس حاشیه‌ای نیست و کانکتور برق ندارد.', 'This card draws power from the PCIe slot only: ceiling ' + tot + ' W, TDP ' + p.tdp + ' W, so there is no headroom and no power connector.')) + '</p>';
@@ -254,6 +292,7 @@ function localCmd(V, q) {
   var out = [], did = false, off = /خاموش|\boff\b|حذف|پنهان|\bhide\b/.test(q);
   var cardHit = null;
   if (/1650/.test(q)) cardHit = 'gtx1650'; else if (/3060|rtx/.test(q)) cardHit = 'rtx3060'; else if (/1060/.test(q)) cardHit = 'gtx1060'; else if (/\brx\b|580|ای ام دی/.test(q)) cardHit = 'rx580';
+  if (!cardHit) CARD_ORDER.forEach(function (id) { var c = CARDS[id]; if (c.custom && c.short.length > 2 && q.indexOf(A.norm(c.short)) >= 0) cardHit = id; });
   if (cardHit && st.card !== cardHit) { V.setCard(cardHit); out.push(L('کارت ' + CARDS[cardHit].short + ' باز شد.', CARDS[cardHit].short + ' opened.')); did = true; }
   if (/انفجار|explode|باز کن|لایه|layers/.test(q) && !/vrm|حافظه|memory/.test(q)) { V.setView('exp'); out.push(L('نمای انفجاری باز شد.', 'Exploded view opened.')); did = true; }
   else if (/نمای بالا|top view|ببند|جمع کن|collapse/.test(q)) { V.setView('top'); out.push(L('نمای بالا.', 'Top view.')); did = true; }
@@ -272,8 +311,8 @@ function localCmd(V, q) {
 
 /* ---------- compare ---------- */
 function pageCompare() {
-  var a = st.cmpA || 'gtx1060', b = st.cmpB || 'rx580';
-  function opts(sel) { return CARD_ORDER.map(function (id) { return '<option value="' + id + '"' + (id === sel ? ' selected' : '') + '>' + CARDS[id].name + '</option>'; }).join(''); }
+  var a = CARDS[st.cmpA] ? st.cmpA : 'gtx1060', b = CARDS[st.cmpB] ? st.cmpB : 'rx580';
+  function opts(sel) { return CARD_ORDER.map(function (id) { return '<option value="' + id + '"' + (id === sel ? ' selected' : '') + '>' + esc(CARDS[id].name) + '</option>'; }).join(''); }
   page.innerHTML = head(L('مقایسه', 'Compare'), L('دو کارت کنار هم؛ ردیف‌هایی که فرق دارند رنگی‌اند.', 'Two cards side by side; rows that differ are highlighted.'), '') +
     '<div class="cmpbar"><select id="ca" aria-label="' + L('کارت اول', 'First card') + '">' + opts(a) + '</select><span>' + L('در برابر', 'vs') + '</span><select id="cb" aria-label="' + L('کارت دوم', 'Second card') + '">' + opts(b) + '</select></div>' +
     '<div class="legend"><b></b>' + L('ردیف‌های رنگی یعنی مقدار دو کارت فرق دارد.', 'Highlighted rows mean the two cards differ.') + '</div><div class="cmp"><table class="diff" id="cmp"></table></div>' +
@@ -281,7 +320,7 @@ function pageCompare() {
   function draw() {
     st.cmpA = $('#ca').value; st.cmpB = $('#cb').value;
     var A1 = CARDS[st.cmpA], B1 = CARDS[st.cmpB];
-    var h = '<thead><tr><th></th><th scope="col">' + A1.short + '</th><th scope="col">' + B1.short + '</th></tr></thead><tbody>';
+    var h = '<thead><tr><th></th><th scope="col">' + esc(A1.short) + '</th><th scope="col">' + esc(B1.short) + '</th></tr></thead><tbody>';
     A.CMP_ROWS.forEach(function (r) { var x = A1.cmp[r[0]], y = B1.cmp[r[0]], d = x !== y ? ' class="d"' : ''; h += '<tr><th scope="row">' + A.cmpLabel(r) + '</th><td' + d + '>' + esc(x) + '</td><td' + d + '>' + esc(y) + '</td></tr>'; });
     $('#cmp').innerHTML = h + '</tbody>';
   }
@@ -330,7 +369,7 @@ function pageTrouble() {
 /* ---------- settings ---------- */
 function pageSettings() {
   page.innerHTML = head(L('تنظیمات', 'Settings'), L('اتصال به Claude و اطلاعات برنامه.', 'Claude connection and app information.'), '') + '<section class="box setbox" id="keybox"></section>' +
-    '<section class="box setbox"><h3 class="sec-h">' + L('درباره‌ی داده‌ها', 'About the data') + '</h3><p class="note">' + L('مشخصات از اطلاعات مرجع و عمومی کارت‌ها آمده و چیدمان قطعات روی نقشه تقریبی و وابسته به مدل برد است. پیشنهادهای عیب‌یابی Claude راهنمای اولیه است و جایگزین تشخیص حضوری نیست. قبل از اتکا به هر عدد، آن را با دیتاشیت سازنده بررسی کن.', 'Specs come from public reference information, and component positions on the blueprint are approximate and depend on the board model. Claude troubleshooting suggestions are a first guide, not a substitute for hands-on diagnosis. Check any number against the manufacturer datasheet before relying on it.') + '</p><p class="note">ArionCore 0.3</p></section>';
+    '<section class="box setbox"><h3 class="sec-h">' + L('درباره‌ی داده‌ها', 'About the data') + '</h3><p class="note">' + L('مشخصات از اطلاعات مرجع و عمومی کارت‌ها آمده و چیدمان قطعات روی نقشه تقریبی و وابسته به مدل برد است. پیشنهادهای عیب‌یابی Claude راهنمای اولیه است و جایگزین تشخیص حضوری نیست. قبل از اتکا به هر عدد، آن را با دیتاشیت سازنده بررسی کن.', 'Specs come from public reference information, and component positions on the blueprint are approximate and depend on the board model. Claude troubleshooting suggestions are a first guide, not a substitute for hands-on diagnosis. Check any number against the manufacturer datasheet before relying on it.') + '</p><p class="note">ArionCore 0.4</p></section>';
   function draw() {
     var s = A.settings || { hasKey: false, models: [], model: '' };
     var keyLabel = s.hasKey
@@ -367,6 +406,7 @@ function pageSettings() {
 /* ---------- boot ---------- */
 (async function () {
   await A.refreshSettings();
+  await A.loadCustom();
   A.go('library');
 })();
 })(window.A);

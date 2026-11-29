@@ -49,8 +49,9 @@ A.gName = function (id) { return lang === 'en' ? G[id][0] : A.GROUPS[id].fa; };
 A.gRole = function (id) { return lang === 'en' ? G[id][1] : A.GROUPS[id].role; };
 A.lName = function (l) { return lang === 'en' ? LY[l.id][0] : l.fa; };
 A.lRole = function (l) { return lang === 'en' ? LY[l.id][1] : l.role; };
-A.chip = function (c) { return lang === 'en' ? CHIP[c.id] : c.chipline; };
+A.chip = function (c) { return lang === 'en' && CHIP[c.id] ? CHIP[c.id] : c.chipline; };
 A.quality = function (c) {
+  if (c.custom) return c.qualityTxt[lang];
   if (c.boardModel) return lang === 'en' ? ['Specs: reference', 'Layout: traced from a photo of ' + c.boardModel] : ['مشخصات: مرجع', 'چیدمان: از روی عکس برد ' + c.boardModel];
   return lang === 'en' ? ['Specs: reference', 'Layout: approximate'] : c.quality;
 };

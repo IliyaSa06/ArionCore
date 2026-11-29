@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, safeStorage, Menu, session } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, Menu, session, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const claude = require('./claude');
@@ -179,6 +179,58 @@ ipcMain.handle('claude:chat', async (e, req) => {
   } finally {
     inflight.delete(requestId);
   }
+});
+
+
+/* ---------- user cards (one JSON file per card in <userData>/cards) ---------- */
+const CARD_ID = /^[a-z0-9][a-z0-9-]{5,47}$/;
+const MAX_CARD_BYTES = 12 * 1024 * 1024;
+const cardsDir = () => path.join(app.getPath('userData'), 'cards');
+function cardId(json) {
+  if (typeof json !== 'string' || json.length > MAX_CARD_BYTES) return null;
+  try { const d = JSON.parse(json); return d && d.format === 'arioncore-card' && typeof d.id === 'string' && CARD_ID.test(d.id) ? d.id : null; } catch (_) { return null; }
+}
+ipcMain.handle('cards:list', async (e) => {
+  if (!trusted(e)) return [];
+  const out = [];
+  try {
+    for (const f of await fs.promises.readdir(cardsDir())) {
+      if (!f.endsWith('.json') || !CARD_ID.test(f.slice(0, -5))) continue;
+      try {
+        const file = path.join(cardsDir(), f);
+        if ((await fs.promises.stat(file)).size > MAX_CARD_BYTES) continue;
+        out.push(JSON.parse(await fs.promises.readFile(file, 'utf8')));
+      } catch (_) { /* skip a damaged file */ }
+    }
+  } catch (_) { /* folder not created yet */ }
+  return out;
+});
+ipcMain.handle('cards:save', async (e, json) => {
+  if (!trusted(e)) return { ok: false };
+  const id = cardId(json);
+  if (!id) return { ok: false, error: 'bad_card' };
+  try {
+    await fs.promises.mkdir(cardsDir(), { recursive: true });
+    const file = path.join(cardsDir(), id + '.json');
+    await fs.promises.writeFile(file + '.tmp', json, 'utf8');
+    await fs.promises.rename(file + '.tmp', file);
+    return { ok: true };
+  } catch (err) { return { ok: false, error: String(err.message || err) }; }
+});
+ipcMain.handle('cards:remove', async (e, id) => {
+  if (!trusted(e) || typeof id !== 'string' || !CARD_ID.test(id)) return { ok: false };
+  try { await fs.promises.unlink(path.join(cardsDir(), id + '.json')); } catch (_) { /* already gone */ }
+  return { ok: true };
+});
+ipcMain.handle('cards:export', async (e, r) => {
+  if (!trusted(e) || !r || !cardId(r.json)) return { ok: false };
+  const base = String(r.name || 'card').replace(/[^\p{L}\p{N}_ -]+/gu, '').trim().slice(0, 60) || 'card';
+  try {
+    const res = await dialog.showSaveDialog(win, { defaultPath: base + '.arioncard.json', filters: [{ name: 'ArionCore card', extensions: ['json'] }] });
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+    await fs.promises.writeFile(res.filePath, r.json, 'utf8');
+    return { ok: true };
+  } catch (err) { return { ok: false, error: String(err.message || err) }; }
 });
 
 if (!app.requestSingleInstanceLock()) {

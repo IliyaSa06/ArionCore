@@ -8,7 +8,7 @@
 
 <p align="center">
   <img alt="Status" src="https://img.shields.io/badge/status-early%20prototype-orange">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-0797FF">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.4.0-0797FF">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows-blue">
   <img alt="Electron" src="https://img.shields.io/badge/built%20with-Electron-47848F">
   <img alt="Languages" src="https://img.shields.io/badge/UI-English%20%7C%20%D9%81%D8%A7%D8%B1%D8%B3%DB%8C-informational">
@@ -34,6 +34,7 @@ Next to the blueprint sits an assistant powered by the Claude API. Ask it to poi
 - **Compare.** Two cards side by side with the differing rows highlighted.
 - **Troubleshoot.** Pick a symptom or describe it in your own words. Claude asks a couple of questions, ranks likely causes, suggests one cheap test for each and marks suspect components on the blueprint. Safety warnings are built into its instructions.
 - **Blueprint assistant.** Simple commands ("show me the VRM", "explode the card") work offline. Open questions go to Claude.
+- **Card editor.** Draw your own card on the board, no code needed. See [Card editor](#card-editor).
 - **English and Persian (RTL).** Switch language from the side menu; the assistant answers in the chosen language.
 - **Works offline for everything except chat.** Fonts and data ship inside the app.
 
@@ -114,16 +115,34 @@ renderer/
   chat.js      Chat panel (history per mode, streaming, errors)
   draw.js      SVG renderers: top view, exploded view, animated flows
   data.js      Card library: specs, parts, layers
+  cardmodel.js Editor document model: compile to card format, validation, import/export
+  editor.js    Card editor (canvas, tools, inspector, preview)
+  editor.css   Editor and dialog styles
+  store.js     Saving user cards (IPC to disk, localStorage fallback)
+  ui.js        Toast and confirm dialog
   geom.js      Board geometry traced from photos, merged over data.js
   i18n.js      English/Persian texts and accessors
 brand/         Logo and icon files
 build/         Icons used by the installer
-test/          Claude client test with a mock SSE server
+test/          Claude client test (mock SSE server) and card model tests
 ```
 
 The assistant works through tools that run inside the app (`highlight_part`, `set_view`, `toggle_flow`, `select_card`, and `mark_suspects` in the troubleshooter). Claude sees the selected card's data in its system prompt and answers only from that data.
 
-## Adding a card
+## Card editor
+
+Open **Card editor** in the side menu (or **New card** in the library). Start from a ready-made starter card, an empty board, a copy of any card in the atlas, or import a card file someone sent you.
+
+- **Canvas.** Mouse-wheel zoom, pan with Space/middle mouse, drag parts, resize with handles, marquee and Shift multi-select, snap to grid and to other parts (smart guides), align/distribute, array copies (for VRM phases and memory chips), rotate, lock, copy/paste, undo/redo, right-click menu. Press `?` inside the editor for all shortcuts.
+- **What you see is what the atlas shows.** The canvas uses the real blueprint renderer. The **Blueprint** and **Exploded** modes show the finished card with the power, data and airflow overlays.
+- **Reference photo.** Put a photo of a real board under the layout (Photo tab) and trace the parts on it. The photo stays on your computer and is not written into exported files.
+- **Fill in the specs.** The Card tab holds chip, memory, PCIe, TDP and so on. Bus width, memory size, bandwidth, power budget, power paths, airflow and the exploded layers are all derived automatically; every part's info text can be overridden in the Specs tab.
+- **Check tab.** Warns about overlapping or off-board parts, a TDP above the power budget, odd bus widths and similar mistakes.
+- **Automatic saving.** Cards are saved as one JSON file each in the app's user-data folder (`cards/`). **Export** writes a shareable `*.arioncard.json`; **Import** (or dropping the file on the library) adds it. Imported files are validated and cleaned before use.
+
+Cards you make appear in the library, compare page, troubleshooter and assistant like the built-in ones.
+
+## Adding a card (built-in)
 
 Cards are plain data. To add one:
 
