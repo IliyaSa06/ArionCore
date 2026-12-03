@@ -1,3 +1,68 @@
-node_modules/
+# ============================================================
+#  ArionCore .gitignore
+#  Goal: keep the core source private; only README, docs,
+#  branding, license and package metadata stay visible.
+# ============================================================
+
+# --- Core app source (private) ---------------------------------
+/main.js
+/preload.js
+/claude.js
+/renderer/
+/test/
+
+# --- Build scripts / resources ---------------------------------
+/build-windows.bat
+/build/
+
+# --- Build output & installers ---------------------------------
 dist/
+out/
+release/
+*.exe
+*.msi
+*.blockmap
+*.asar
+*.zip
+*.rar
+*.7z
+
+# --- Dependencies ----------------------------------------------
+node_modules/
+
+# --- Secrets & local settings (never commit) -------------------
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.p12
+settings.json
+secrets.*
+api-key*
+
+# --- Logs & caches ---------------------------------------------
 *.log
+npm-debug.log*
+.npm/
+.cache/
+coverage/
+
+# --- IDE / OS files --------------------------------------------
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Still public (explicit, for clarity) ----------------------
+!/README.md
+!/LICENSE
+!/package.json
+!/package-lock.json
+!/docs/
+!/brand/
+!/.gitignore
+!/.gitattributes
